@@ -1,0 +1,235 @@
+---
+title: "Free Throw Shooting"
+author: "Wyatt Thompson"
+date: "2026-12-23"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(hoopR)
+library(arrow)
+library(dplyr)
+library(glmmTMB)
+library(ggplot2)
+library(tidyr)
+```
+
+# Plan
+- First I just want to do some simple shrinkage. I want some results now, and I will worry about model integrity after I have the basics down. 
+- After I have basic shrinkage, I will go back and split player stats into testing and training (splitting the season)
+- Then I will test various models with more variables (3PA, height, etc)
+
+# Basics -- No Training/Testing Groups
+## Player Season Stats
+```{r season stats}
+player_box <- load_mbb_player_box(seasons=2026)
+player_box <- player_box |>
+  group_by(team_id) |>
+  filter(n_distinct(game_id) >= 15) |>
+  ungroup()
+player_season <- player_box %>%
+  group_by(athlete_id, team_display_name, athlete_display_name) %>%
+  summarise(FTM = sum(free_throws_made, na.rm = TRUE),
+            FTA = sum(free_throws_attempted, na.rm = TRUE),
+            FT_Pct = FTM / FTA,
+            ThreePTA = mean(three_point_field_goals_attempted, na.rm = TRUE),
+            Games = n(),
+            .groups = "drop_last") %>%
+  filter(Games >= 10)
+# only fit with players that have at least 1 attempt
+player_season_filtered <- player_season %>%
+  filter(FTA >= 1)
+```
+## Basic Model Fit
+```{r simple model}
+model <- glmmTMB(cbind(FTM, FTA - FTM) ~ 1, family = betabinomial, data = player_season_filtered)
+summary(model)
+
+avg <- plogis(fixef(model)$cond)
+K <- sigma(model)
+```
+## Fit
+```{r fit first model}
+player_season_filtered$pred_ft_pct <- (player_season_filtered$FTM + K * avg) / (player_season_filtered$FTA + K)
+
+ggplot(player_season_filtered, aes(x = FT_Pct, y = pred_ft_pct, color = FTA)) +
+  geom_point(alpha = 0.5) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  geom_hline(yintercept = avg, color = "red") +
+  scale_color_viridis_c(trans = "log10") +
+  labs(x = "Raw FT%", y = "Estimated FT%", color = "Attempts")
+```
+# Basic w/ Training & Testing
+```{r}
+# find number of team games
+team_games <- player_box %>%
+  distinct(team_id, game_id, game_date) %>%
+  arrange(game_date, game_id) %>%
+  group_by(team_id) %>%
+  mutate(game_num = row_number()) %>%
+  ungroup() %>%
+  select(team_id, game_id, game_num)
+
+# split player totals by half
+player_box <- player_box %>%
+  left_join(team_games, by = c("team_id", "game_id")) %>%
+  mutate(half = if_else(game_num <= 16, "before", "after"))
+
+player_halves <- player_box %>%
+  group_by(athlete_id, team_display_name, athlete_display_name, half) %>%
+  summarise(FTM = sum(free_throws_made, na.rm = TRUE),
+            FTA = sum(free_throws_attempted, na.rm = TRUE),
+            FT_Pct = FTM / FTA,
+            ThreePTA = mean(three_point_field_goals_attempted, na.rm = TRUE),
+            Games = n(),
+            .groups = "drop_last") %>%
+  filter(FTA >= 1, Games >= 10)
+
+training <- player_halves %>%
+  filter(half=="before")
+testing <- player_halves %>%
+  filter(half=="after")
+
+```
+## Training Model Fit
+```{r}
+model1 <- glmmTMB(cbind(FTM, FTA - FTM) ~ 1, family = betabinomial, data = training)
+summary(model1)
+
+avg <- plogis(fixef(model1)$cond)
+K <- sigma(model1)
+```
+## Fit to Testing
+```{r fit testing}
+testing$pred_ft_pct <- (testing$FTM + K * avg) / (testing$FTA + K)
+
+ggplot(testing, aes(x = FT_Pct, y = pred_ft_pct, color = FTA)) +
+  geom_point(alpha = 0.5) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  geom_hline(yintercept = avg, color = "red") +
+  scale_color_viridis_c(trans = "log10") +
+  labs(x = "Raw FT%", y = "Estimated FT%", color = "Attempts")
+```
+## Scoring
+```{r}
+halves <- player_box |>
+  filter(!is.na(athlete_id)) |>
+  group_by(athlete_id, half) |>
+  summarise(FTM = sum(free_throws_made, na.rm = TRUE),
+            FTA = sum(free_throws_attempted, na.rm = TRUE),
+            ThreePTA = mean(three_point_field_goals_attempted, na.rm = TRUE),
+            .groups = "drop") |>
+  pivot_wider(names_from = half, values_from = c(FTM, FTA, ThreePTA), values_fill = 0) |>
+  mutate(raw_before = FTM_before / FTA_before,
+         est_before = (FTM_before + K * avg) / (FTA_before + K),
+         avg_before = avg,
+         pct_after = FTM_after / FTA_after)
+
+testing <- halves |>
+  filter(FTA_after >= 1, FTA_before >= 1) |>
+  summarise(
+    raw_error = sqrt(weighted.mean((raw_before - pct_after)^2, FTA_after)),
+    est_error = sqrt(weighted.mean((est_before - pct_after)^2, FTA_after)),
+    avg_error = sqrt(weighted.mean((avg_before - pct_after)^2, FTA_after))
+  )
+print(as.data.frame(testing), digits = 4)
+```
+# Model 2 -- adding height
+```{r}
+library(arrow)
+
+url <- "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/espn_mens_college_basketball_player_core/player_core_2026.parquet"
+download.file(url, "player_core_2026.parquet", mode = "wb")
+
+heights <- read_parquet("player_core_2026.parquet") |>
+  select(athlete_id, height)
+
+halves_h <- halves |>
+  left_join(heights, by = "athlete_id") |>
+  filter(!is.na(height))
+
+model2 <- glmmTMB(cbind(FTM_before, FTA_before - FTM_before) ~ height, family="betabinomial", data=filter(halves_h, FTA_before > 0))
+K2 <- sigma(model2)
+summary(model2)
+```
+## Fitting
+```{r}
+halves_h <- halves_h |>
+  mutate(prior_h = predict(model2, newdata = halves_h, type = "response"),
+         est_h   = (FTM_before + K2 * prior_h) / (FTA_before + K2))
+
+testing_h <- halves_h |>
+  filter(FTA_before > 0, FTA_after > 0) |>
+  summarise(
+    est_error    = sqrt(weighted.mean((est_before - pct_after)^2, FTA_after)),
+    height_error = sqrt(weighted.mean((est_h - pct_after)^2, FTA_after)),
+    prior_error  = sqrt(weighted.mean((prior_h - pct_after)^2, FTA_after))
+  )
+
+print(as.data.frame(testing_h), digits = 4)
+```
+# Model 3 -- adding 3 point attempts
+```{r check corr.}
+# before adding 3 point attempts, we will check the correlation between 3 point attempts and FT percent to see if there is even a relationship
+summary(lm(data = player_halves, formula = FT_Pct ~ ThreePTA))
+```
+```{r train new model}
+model3 <- glmmTMB(cbind(FTM_before, FTA_before - FTM_before) ~ height + ThreePTA_before, family="betabinomial", data=filter(halves_h, FTA_before > 0))
+K3 <- sigma(model3)
+
+## scoring
+halves_h <- halves_h |>
+  mutate(prior_3 = predict(model3, newdata = halves_h, type = "response"),
+         est_3   = (FTM_before + K3 * prior_3) / (FTA_before + K3))
+
+testing_3 <- halves_h |>
+  filter(FTA_before > 0, FTA_after > 0) |>
+  summarise(
+    est_error    = sqrt(weighted.mean((est_before - pct_after)^2, FTA_after)),
+    height_error = sqrt(weighted.mean((est_h - pct_after)^2, FTA_after)),
+    three_error = sqrt(weighted.mean((est_3 - pct_after)^2, FTA_after)),
+    prior_3_error  = sqrt(weighted.mean((prior_3 - pct_after)^2, FTA_after))
+  )
+
+print(as.data.frame(testing_3), digits = 4)
+```
+## Fit to 2026/27
+```{r}
+new_player_box <- load_mbb_player_box()
+new_player_season <- new_player_box %>%
+  group_by(athlete_id, team_display_name, athlete_display_name) %>%
+  summarise(FTM = sum(free_throws_made, na.rm = TRUE),
+            FTA = sum(free_throws_attempted, na.rm = TRUE),
+            FT_Pct = FTM / FTA,
+            ThreePTA_before = mean(three_point_field_goals_attempted, na.rm = TRUE),
+            Games = n(),
+            .groups = "drop") %>%
+  filter(Games >= 10)
+
+# grab height
+url <- "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/espn_mens_college_basketball_player_core/player_core_2027.parquet"
+download.file(url, "player_core_2027.parquet", mode = "wb")
+heights <- read_parquet("player_core_2027.parquet") |>
+  select(athlete_id, height) |>
+  filter(!is.na(height))
+
+# merge height with player season boxscores
+new_player_season <- new_player_season %>%
+  left_join(heights, by = "athlete_id")
+new_player_season <- new_player_season %>%
+  mutate(prior = predict(model3, newdata = new_player_season, type="response"),
+         Estimate = (FTM + K3 * prior) / (FTA + K3))
+
+write.csv(new_player_season, file = "player_ft_pred_26.csv")
+
+csv_text <- paste(readLines("player_ft_pred_26.csv", encoding = "UTF-8"), collapse = "\n")
+writeLines(paste0("window.FT_CSV = ", jsonlite::toJSON(csv_text, auto_unbox = TRUE), ";"),
+           "player_ft_pred_26.js", useBytes = TRUE)
+```
+
+
+
+
+

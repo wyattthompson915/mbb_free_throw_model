@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>College free throw estimates</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #14171c);
+  --ink: light-dark(#17202b, #e9edf2);
+  --muted: light-dark(#5a6573, #a0abb8);
+  --line: light-dark(#dde2e8, #2e353f);
+  --hover: light-dark(#f3f6f9, #1d222a);
+  --accent: light-dark(#b8420a, #ff9a5c);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; }
+h1 { font-size: 32px; line-height: 1.15; margin: 0 0 8px; }
+p { margin: 0 0 20px; color: var(--muted); max-width: 68ch; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.controls label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); flex: 1 1 200px; min-width: 0; }
+.controls label.small { flex: 0 1 130px; }
+input, select, button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; min-height: 44px; padding: 0 12px; width: 100%; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#count { margin: 0 0 8px; font-size: 14px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { position: sticky; top: 0; background: var(--bg); padding: 0; box-shadow: inset 0 -2px var(--line); }
+th button { border: 0; border-radius: 0; background: none; padding: 0 10px; font-size: 14px; font-weight: 600; text-align: right; }
+th.text button { text-align: left; }
+th[aria-sort] button { color: var(--accent); }
+th[aria-sort=ascending] button::after { content: " ▲"; font-size: 10px; }
+th[aria-sort=descending] button::after { content: " ▼"; font-size: 10px; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+td.text { text-align: left; overflow-wrap: anywhere; }
+td.est { font-weight: 600; }
+tbody tr:hover { background: var(--hover); }
+.sub { display: none; }
+#more { display: block; width: auto; margin: 20px auto 0; padding: 0 24px; }
+[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  main { padding-top: 20px; }
+  h1 { font-size: 26px; }
+  table { font-size: 14px; }
+  th button { padding: 0 4px; font-size: 13px; line-height: 1.2; }
+  td { padding: 8px 4px; }
+  .team { display: none; }
+  .sub { display: block; font-size: 13px; color: var(--muted); }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>College free throw estimates</h1>
+  <p>Men's college basketball, 2026–27. The estimate blends a player's actual free throw percentage with what their height and three-point attempts suggest. The more free throws they have taken, the more their actual percentage counts. Difference is actual minus estimated, in percentage points, shown for players with at least 20 attempts.</p>
+
+  <div class="controls">
+    <label>Search players <input id="search" type="search" placeholder="Player name" autocomplete="off"></label>
+    <label>Team <select id="team"><option value="">All teams</option></select></label>
+    <label class="small">Min. attempts <input id="min" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+  </div>
+
+  <p id="count" role="status">Loading players…</p>
+  <label id="local" hidden>Choose the CSV file <input id="file" type="file" accept=".csv"></label>
+
+  <table id="table" hidden>
+    <thead><tr>
+      <th class="text"><button data-key="name">Player</button></th>
+      <th class="text team"><button data-key="team">Team</button></th>
+      <th><button data-key="ftm">FTM</button></th>
+      <th><button data-key="fta">FTA</button></th>
+      <th><button data-key="actual">Actual FT%</button></th>
+      <th><button data-key="est">Est. FT%</button></th>
+      <th><button data-key="diff">Diff.</button></th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <button id="more" hidden>Show more</button>
+</main>
+
+<script>
+// The page reads this file each time it loads, so keep it next to index.html.
+const CSV_FILE = "player_ft_pred_26.csv";
+// The same data as a script, used only when the page is opened straight from disk.
+const LOCAL_FILE = "player_ft_pred_26.js";
+const PAGE_SIZE = 100;
+const MIN_FTA_FOR_DIFF = 20; // below this many attempts, the difference shows as a dash
+
+const $ = id => document.getElementById(id);
+let players = [];
+let sort = { key: "est", dir: -1 };
+let shown = PAGE_SIZE;
+
+// Splits CSV text into rows, handling quoted fields.
+function parseCSV(text) {
+  const rows = [];
+  let row = [], field = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
+    else if (c !== "\r") field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+// R writes missing values as NA or NaN; treat both as null.
+const num = s => (s === undefined || s.trim() === "" || !Number.isFinite(Number(s))) ? null : Number(s);
+const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "").toLowerCase();
+
+function load(text) {
+  const [head, ...body] = parseCSV(text);
+  const col = {};
+  for (const name of ["athlete_display_name", "team_display_name", "FTM", "FTA", "Estimate"]) {
+    col[name] = head.indexOf(name);
+    if (col[name] < 0) throw new Error(`The CSV has no "${name}" column.`);
+  }
+  players = body.map(r => {
+    const ftm = num(r[col.FTM]), fta = num(r[col.FTA]), est = num(r[col.Estimate]);
+    const actual = fta > 0 ? ftm / fta : null;
+    const name = r[col.athlete_display_name];
+    return { name, find: plain(name), team: r[col.team_display_name], ftm, fta, actual, est,
+             diff: actual === null || est === null || fta < MIN_FTA_FOR_DIFF ? null : actual - est };
+  });
+
+  $("team").length = 1;
+  for (const t of [...new Set(players.map(p => p.team))].sort((a, b) => a.localeCompare(b))) $("team").add(new Option(t, t));
+  $("local").hidden = true;
+  $("table").hidden = false;
+  render();
+}
+
+const pct = v => v === null ? "–" : (v * 100).toFixed(1) + "%";
+function signed(v) {
+  if (v === null) return "–";
+  const s = (Math.abs(v) * 100).toFixed(1);
+  return s === "0.0" ? s : (v > 0 ? "+" : "−") + s;
+}
+
+function render() {
+  const q = plain($("search").value.trim()), team = $("team").value, min = Number($("min").value) || 0;
+  const { key, dir } = sort;
+  const list = players
+    .filter(p => p.find.includes(q) && (!team || p.team === team) && p.fta >= min)
+    .sort((a, b) => {
+      const x = a[key], y = b[key];
+      if (x === null || y === null) return (x === null) - (y === null); // blanks always last
+      const d = typeof x === "string" ? x.localeCompare(y) : x - y;
+      return d * dir || b.fta - a.fta || a.name.localeCompare(b.name);
+    });
+
+  $("rows").replaceChildren(...list.slice(0, shown).map(p => {
+    const tr = document.createElement("tr");
+    const cell = (text, cls) => {
+      const td = tr.insertCell();
+      td.textContent = text;
+      if (cls) td.className = cls;
+      return td;
+    };
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = p.team;
+    cell(p.name, "text").append(sub);
+    cell(p.team, "text team");
+    cell(p.ftm);
+    cell(p.fta);
+    cell(pct(p.actual));
+    cell(pct(p.est), "est");
+    cell(signed(p.diff));
+    return tr;
+  }));
+
+  for (const b of document.querySelectorAll("th button")) {
+    if (b.dataset.key === key) b.parentNode.setAttribute("aria-sort", dir > 0 ? "ascending" : "descending");
+    else b.parentNode.removeAttribute("aria-sort");
+  }
+  $("count").textContent = list.length
+    ? `Showing ${Math.min(shown, list.length).toLocaleString()} of ${list.length.toLocaleString()} players`
+    : "No players match. Try a different name, team or minimum.";
+  $("more").hidden = shown >= list.length;
+}
+
+function restart() { shown = PAGE_SIZE; if (players.length) render(); }
+for (const id of ["search", "team", "min"]) $(id).addEventListener("input", restart);
+$("more").addEventListener("click", () => { shown += PAGE_SIZE; render(); });
+document.querySelector("thead").addEventListener("click", e => {
+  const key = e.target.dataset.key;
+  if (!key) return;
+  // First click: names A–Z, numbers high to low. Second click reverses.
+  sort = { key, dir: sort.key === key ? -sort.dir : (key === "name" || key === "team" ? 1 : -1) };
+  restart();
+});
+
+const fail = err => { $("count").textContent = "Could not load the data. " + err.message; };
+$("file").addEventListener("change", async e => {
+  try { load(await e.target.files[0].text()); } catch (err) { fail(err); }
+});
+
+if (location.protocol === "file:") {
+  // Browsers block pages opened from disk from reading a CSV, but they do allow scripts.
+  const script = document.createElement("script");
+  script.src = LOCAL_FILE;
+  script.onload = () => { try { load(window.FT_CSV); } catch (err) { fail(err); } };
+  script.onerror = () => {
+    $("count").textContent = `${LOCAL_FILE} was not found next to index.html. Choose ${CSV_FILE} below to preview.`;
+    $("local").hidden = false;
+  };
+  document.head.append(script);
+} else {
+  fetch(CSV_FILE, { cache: "no-cache" })
+    .then(r => { if (!r.ok) throw new Error(`${CSV_FILE} was not found next to index.html.`); return r.text(); })
+    .then(load).catch(fail);
+}
+</script>
+</body>
+</html>
