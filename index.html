@@ -46,15 +46,16 @@ tbody tr:hover { background: var(--hover); }
   table { font-size: 14px; }
   th button { padding: 0 4px; font-size: 13px; line-height: 1.2; }
   td { padding: 8px 4px; }
-  .team { display: none; }
+  .team, .range { display: none; }
   .sub { display: block; font-size: 13px; color: var(--muted); }
+  .est .sub { font-size: 12px; font-weight: 400; white-space: nowrap; }
 }
 </style>
 </head>
 <body>
 <main>
   <h1>College free throw estimates</h1>
-  <p>Men's college basketball, 2026–27. The estimate blends a player's actual free throw percentage with what their height and three-point attempts suggest. The more free throws they have taken, the more their actual percentage counts. Difference is actual minus estimated, in percentage points, shown for players with at least 20 attempts.</p>
+  <p>Men's college basketball, 2026–27. The estimate blends a player's actual free throw percentage with what their height and three-point attempts suggest. The more free throws they have taken, the more their actual percentage counts. Low and high give the range the model is 90% confident the player's true percentage falls in. Difference is actual minus estimated, in percentage points, shown for players with at least 20 attempts.</p>
 
   <div class="controls">
     <label>Search players <input id="search" type="search" placeholder="Player name" autocomplete="off"></label>
@@ -73,6 +74,8 @@ tbody tr:hover { background: var(--hover); }
       <th><button data-key="fta">FTA</button></th>
       <th><button data-key="actual">Actual FT%</button></th>
       <th><button data-key="est">Est. FT%</button></th>
+      <th class="range"><button data-key="low">Low</button></th>
+      <th class="range"><button data-key="high">High</button></th>
       <th><button data-key="diff">Diff.</button></th>
     </tr></thead>
     <tbody id="rows"></tbody>
@@ -119,7 +122,7 @@ const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[
 function load(text) {
   const [head, ...body] = parseCSV(text);
   const col = {};
-  for (const name of ["athlete_display_name", "team_display_name", "FTM", "FTA", "Estimate"]) {
+  for (const name of ["athlete_display_name", "team_display_name", "FTM", "FTA", "Estimate", "low", "high"]) {
     col[name] = head.indexOf(name);
     if (col[name] < 0) throw new Error(`The CSV has no "${name}" column.`);
   }
@@ -127,7 +130,7 @@ function load(text) {
     const ftm = num(r[col.FTM]), fta = num(r[col.FTA]), est = num(r[col.Estimate]);
     const actual = fta > 0 ? ftm / fta : null;
     const name = r[col.athlete_display_name];
-    return { name, find: plain(name), team: r[col.team_display_name], ftm, fta, actual, est,
+    return { name, find: plain(name), team: r[col.team_display_name], ftm, fta, actual, est, low: num(r[col.low]), high: num(r[col.high]),
              diff: actual === null || est === null || fta < MIN_FTA_FOR_DIFF ? null : actual - est };
   });
 
@@ -165,15 +168,21 @@ function render() {
       if (cls) td.className = cls;
       return td;
     };
-    const sub = document.createElement("span");
-    sub.className = "sub";
-    sub.textContent = p.team;
-    cell(p.name, "text").append(sub);
+    // Second line inside a cell, shown only on phones, where some columns are hidden.
+    const sub = text => {
+      const span = document.createElement("span");
+      span.className = "sub";
+      span.textContent = text;
+      return span;
+    };
+    cell(p.name, "text").append(sub(p.team));
     cell(p.team, "text team");
     cell(p.ftm);
     cell(p.fta);
     cell(pct(p.actual));
-    cell(pct(p.est), "est");
+    cell(pct(p.est), "est").append(sub(p.low === null || p.high === null ? "" : `${(p.low * 100).toFixed(1)}–${pct(p.high)}`));
+    cell(pct(p.low), "range");
+    cell(pct(p.high), "range");
     cell(signed(p.diff));
     return tr;
   }));

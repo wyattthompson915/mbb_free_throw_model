@@ -221,6 +221,11 @@ new_player_season <- new_player_season %>%
 new_player_season <- new_player_season %>%
   mutate(prior = predict(model3, newdata = new_player_season, type="response"),
          Estimate = (FTM + K3 * prior) / (FTA + K3))
+new_player_season <- new_player_season |>
+  mutate(a_post = FTM + K3 * prior,
+         b_post = FTA - FTM + K3 * (1 - prior),
+         low  = qbeta(0.05, a_post, b_post),
+         high = qbeta(0.95, a_post, b_post))
 
 write.csv(new_player_season, file = "player_ft_pred_26.csv")
 
