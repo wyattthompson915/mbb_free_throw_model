@@ -1,0 +1,32 @@
+Methodology:
+
+Data: ESPN Men's College Basketball data from ESPN via the hoopR R package from sportsdataverse
+
+Model fit using glmmTMB with the "betabinomial" family for a beta-binomial model.
+
+Goal: to create a predictive model of player free throw ability using empirical Bayesian methods. 
+
+1. Use the hoopR and dplyr packages to create a dataframe of summed player free throw attempts and makes, partitioned by the
+first 16 games of the season ("before") and the remaining games ("after"). The "before" data will act as a training set 
+and the "after" data will act as a testing set.
+2. Train an initial model that does not use any information outside of a player's free throw attempts and the league average
+free throw percentage.
+3. Train additional models using player height and 3 point attempts per game as predictors. These show correlation with 
+free throw percentage.
+4. Compare models using these scoring methods: 
+    - raw error: error when assuming the same free throw percentage as the "before" data -- no adjustments
+    - average error: error when assuming the league average free throw percentage for everyone
+    - estimated error: error when "pulling" player free throw percentage towards the league average based on volume
+    - height prior error: error when only predicting free throw percentage based on height 
+    - height error: error when a player's free throw percentage is "pulled" towards his height average based on volume 
+    - 3 point height prior error: error when only predicting free throw percentage based on height and 3 point volume 
+    - 3 point height error: error when a player's free throw percentage is "pulled" towards his height and 3 point volume averages based on volume
+    The full model using 3 point volume, height, and free throw attempts to predict free throw percentage had the lowest error (9.8%)
+The 2026/27 player free throw percentage estimates will be based on the model combining 3 point volume, height, and free throw attempts.
+
+Limitations:
+- Some error is unavoidable. Even if every player's true free throw ability were known, luck in a limited number of shots
+would still produce an error of about 7.8 percentage points on the "after" data. The 9.8% error should be judged against
+that approximate floor, not against zero.
+- Past seasons are not used. A returning player's estimate does not include his free throws from earlier seasons. Adding
+them could improve the estimates and may be examined later.

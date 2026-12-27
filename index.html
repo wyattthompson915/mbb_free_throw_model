@@ -39,6 +39,16 @@ td.est { font-weight: 600; }
 tbody tr:hover { background: var(--hover); }
 .sub { display: none; }
 #more { display: block; width: auto; margin: 20px auto 0; padding: 0 24px; }
+#methodology { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--line); }
+#methodology h2 { font-size: 24px; line-height: 1.2; margin: 0 0 12px; }
+#methodology h3 { font-size: 17px; margin: 28px 0 8px; }
+#methodology ol, #methodology ul { margin: 0 0 20px; padding-left: 24px; color: var(--muted); max-width: 68ch; }
+#methodology li { margin-bottom: 8px; }
+#methodology table { max-width: 68ch; margin-bottom: 20px; }
+#methodology th { position: static; padding: 9px 10px; font-size: 14px; text-align: right; }
+#methodology th.text { text-align: left; }
+#methodology tr.best td { font-weight: 600; }
+a { color: var(--accent); }
 [hidden] { display: none !important; }
 @media (max-width: 640px) {
   main { padding-top: 20px; }
@@ -56,6 +66,8 @@ tbody tr:hover { background: var(--hover); }
 <main>
   <h1>College free throw estimates</h1>
   <p>Men's college basketball, 2026–27. The estimate blends a player's actual free throw percentage with what their height and three-point attempts suggest. The more free throws they have taken, the more their actual percentage counts. Low and high give the range the model is 90% confident the player's true percentage falls in. Difference is actual minus estimated, in percentage points, shown for players with at least 20 attempts.</p>
+
+  <p><a href="#methodology">How the estimates are made</a></p>
 
   <div class="controls">
     <label>Search players <input id="search" type="search" placeholder="Player name" autocomplete="off"></label>
@@ -81,6 +93,44 @@ tbody tr:hover { background: var(--hover); }
     <tbody id="rows"></tbody>
   </table>
   <button id="more" hidden>Show more</button>
+
+  <section id="methodology">
+    <h2>Methodology</h2>
+    <p>The goal is to estimate each player's true free throw ability. A raw percentage can mislead early in a season: a player who starts 6 for 6 is probably not a 100% shooter.</p>
+
+    <h3>How the model was built</h3>
+    <ol>
+      <li><strong>Split last season in two.</strong> Each player's 2025–26 free throws were divided into their team's first 16 games ("before") and its remaining games ("after"). The models learned from the first part and were tested on the second.</li>
+      <li><strong>Start simple.</strong> The first model used only a player's makes and attempts and the league average. It pulls each player's percentage toward the average, and pulls harder when he has few attempts.</li>
+      <li><strong>Add height and three-point attempts.</strong> Shorter players and players who take more threes per game tend to shoot free throws better. The later models pull each player toward what is typical for his height and three-point attempts instead of toward the league average.</li>
+      <li><strong>Compare the models.</strong> Each one predicted players' free throw percentages in the "after" games. The model with the lowest error is the one used here.</li>
+      <li><strong>Apply it to this season.</strong> The chosen model is combined with each player's 2026–27 stats so far to produce the table above. Only players listed in at least 10 games are included.</li>
+    </ol>
+
+    <h3>How the models compared</h3>
+    <table>
+      <thead><tr><th class="text">Prediction based on</th><th>Typical error</th></tr></thead>
+      <tbody>
+        <tr><td class="text">League average for everyone</td><td>12.6 pts</td></tr>
+        <tr><td class="text">Player's own percentage, no adjustment</td><td>12.6 pts</td></tr>
+        <tr><td class="text">Height only</td><td>11.7 pts</td></tr>
+        <tr><td class="text">Height and three-point attempts only</td><td>10.7 pts</td></tr>
+        <tr><td class="text">Own percentage, pulled toward league average</td><td>10.4 pts</td></tr>
+        <tr><td class="text">Own percentage, pulled toward height average</td><td>10.1 pts</td></tr>
+        <tr class="best"><td class="text">Own percentage, pulled toward height and three-point average (used here)</td><td>9.8 pts</td></tr>
+      </tbody>
+    </table>
+    <p>Error is the root mean square difference, in percentage points, between predicted and actual free throw percentage in the "after" games. Players with more attempts count more.</p>
+
+    <h3>Limitations</h3>
+    <ul>
+      <li><strong>Some error is unavoidable.</strong> Even if we knew every player's true ability, luck in a limited number of shots would still produce an error of about 7.8 points in this test. That is roughly the lowest error any model could reach, so the 9.8 is best judged against 7.8, not zero.</li>
+      <li><strong>Past seasons are not used.</strong> A returning player's estimate does not include his free throws from earlier seasons. Adding them could improve the estimates and may be explored later.</li>
+    </ul>
+
+    <h3>Data and tools</h3>
+    <p>Data comes from ESPN through the <a href="https://hoopr.sportsdataverse.org/">hoopR</a> R package from SportsDataverse. The models are beta-binomial regressions fit with the glmmTMB R package, and the estimates use an empirical Bayes approach.</p>
+  </section>
 </main>
 
 <script>
