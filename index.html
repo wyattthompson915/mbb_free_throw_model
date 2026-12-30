@@ -25,7 +25,10 @@ p { margin: 0 0 20px; color: var(--muted); max-width: 68ch; }
 input, select, button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; min-height: 44px; padding: 0 12px; width: 100%; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-#count { margin: 0 0 8px; font-size: 14px; }
+.tabs { display: flex; gap: 4px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
+.tabs button { width: auto; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--muted); font-weight: 600; padding: 0 16px; margin-bottom: -1px; }
+.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); }
+.count { margin: 0 0 8px; font-size: 14px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { position: sticky; top: 0; background: var(--bg); padding: 0; box-shadow: inset 0 -2px var(--line); }
 th button { border: 0; border-radius: 0; background: none; padding: 0 10px; font-size: 14px; font-weight: 600; text-align: right; }
@@ -38,7 +41,8 @@ td.text { text-align: left; overflow-wrap: anywhere; }
 td.est { font-weight: 600; }
 tbody tr:hover { background: var(--hover); }
 .sub { display: none; }
-#more { display: block; width: auto; margin: 20px auto 0; padding: 0 24px; }
+.team-link { width: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-align: left; text-decoration: underline; }
+.more { display: block; width: auto; margin: 20px auto 0; padding: 0 24px; }
 #methodology { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--line); }
 #methodology h2 { font-size: 24px; line-height: 1.2; margin: 0 0 12px; }
 #methodology h3 { font-size: 17px; margin: 28px 0 8px; }
@@ -65,6 +69,14 @@ a { color: var(--accent); }
 <body>
 <main>
   <h1>College free throw estimates</h1>
+
+  <div class="tabs" role="tablist" aria-label="View">
+    <button id="tab-players" role="tab" aria-controls="panel-players" aria-selected="true">Players</button>
+    <button id="tab-teams" role="tab" aria-controls="panel-teams" aria-selected="false" tabindex="-1">Teams</button>
+  </div>
+  <label id="local" hidden>Choose the CSV file <input id="file" type="file" accept=".csv"></label>
+
+  <div id="panel-players" role="tabpanel" aria-labelledby="tab-players">
   <p>Men's college basketball, 2026–27. The estimate blends a player's actual free throw percentage with what their height and three-point attempts suggest. The more free throws they have taken, the more their actual percentage counts. Low and high give the range the model is 90% confident the player's true percentage falls in. Difference is actual minus estimated, in percentage points, shown for players with at least 20 attempts.</p>
 
   <p><a href="#methodology">How the estimates are made</a></p>
@@ -75,8 +87,7 @@ a { color: var(--accent); }
     <label class="small">Min. attempts <input id="min" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
   </div>
 
-  <p id="count" role="status">Loading players…</p>
-  <label id="local" hidden>Choose the CSV file <input id="file" type="file" accept=".csv"></label>
+  <p id="count" class="count" role="status">Loading players…</p>
 
   <table id="table" hidden>
     <thead><tr>
@@ -92,7 +103,33 @@ a { color: var(--accent); }
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
-  <button id="more" hidden>Show more</button>
+  <button id="more" class="more" hidden>Show more</button>
+  </div>
+
+  <div id="panel-teams" role="tabpanel" aria-labelledby="tab-teams" hidden>
+  <p>Men's college basketball, 2026–27. A team's estimate is the average of its players' estimated free throw percentages, weighted by how many free throws each has attempted. Totals include only players listed in at least 10 games, so they can differ from official team stats. Diff. is actual minus estimated, in percentage points. Select a team to see its players.</p>
+
+  <p><a href="#methodology">How the player estimates are made</a></p>
+
+  <div class="controls">
+    <label>Search teams <input id="team-search" type="search" placeholder="Team name" autocomplete="off"></label>
+  </div>
+
+  <p id="team-count" class="count" role="status">Loading teams…</p>
+
+  <table id="team-table" hidden>
+    <thead><tr>
+      <th class="text"><button data-key="name">Team</button></th>
+      <th><button data-key="ftm">FTM</button></th>
+      <th><button data-key="fta">FTA</button></th>
+      <th><button data-key="actual">Actual FT%</button></th>
+      <th><button data-key="est">Est. FT%</button></th>
+      <th><button data-key="diff">Diff.</button></th>
+    </tr></thead>
+    <tbody id="team-rows"></tbody>
+  </table>
+  <button id="team-more" class="more" hidden>Show more</button>
+  </div>
 
   <section id="methodology">
     <h2>Methodology</h2>
@@ -104,7 +141,7 @@ a { color: var(--accent); }
       <li><strong>Start simple.</strong> The first model used only a player's makes and attempts and the league average. It pulls each player's percentage toward the average, and pulls harder when he has few attempts.</li>
       <li><strong>Add height and three-point attempts.</strong> Shorter players and players who take more threes per game tend to shoot free throws better. The later models pull each player toward what is typical for his height and three-point attempts instead of toward the league average.</li>
       <li><strong>Compare the models.</strong> Each one predicted players' free throw percentages in the "after" games. The model with the lowest error is the one used here.</li>
-      <li><strong>Apply it to this season.</strong> The chosen model is combined with each player's 2026–27 stats so far to produce the table above. Only players listed in at least 10 games are included.</li>
+      <li><strong>Apply it to this season.</strong> The chosen model is combined with each player's 2026–27 stats so far to produce the tables above. Only players listed in at least 10 games are included.</li>
     </ol>
 
     <h3>How the models compared</h3>
@@ -145,6 +182,9 @@ const $ = id => document.getElementById(id);
 let players = [];
 let sort = { key: "est", dir: -1 };
 let shown = PAGE_SIZE;
+let teams = [];
+let teamSort = { key: "est", dir: -1 };
+let teamsShown = PAGE_SIZE;
 
 // Splits CSV text into rows, handling quoted fields.
 function parseCSV(text) {
@@ -169,6 +209,24 @@ function parseCSV(text) {
 const num = s => (s === undefined || s.trim() === "" || !Number.isFinite(Number(s))) ? null : Number(s);
 const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "").toLowerCase();
 
+// Adds players up into one row per team. The estimate is weighted by attempts;
+// players with no estimate (no height listed) are left out of that average.
+function buildTeams(players) {
+  const byTeam = new Map();
+  for (const p of players) {
+    if (!byTeam.has(p.team)) byTeam.set(p.team, { name: p.team, find: plain(p.team), ftm: 0, fta: 0, weight: 0, sum: 0 });
+    const t = byTeam.get(p.team);
+    t.ftm += p.ftm;
+    t.fta += p.fta;
+    if (p.est !== null) { t.weight += p.fta; t.sum += p.fta * p.est; }
+  }
+  return [...byTeam.values()].map(t => {
+    const actual = t.fta > 0 ? t.ftm / t.fta : null;
+    const est = t.weight > 0 ? t.sum / t.weight : null;
+    return { ...t, actual, est, diff: actual === null || est === null ? null : actual - est };
+  });
+}
+
 function load(text) {
   const [head, ...body] = parseCSV(text);
   const col = {};
@@ -184,11 +242,14 @@ function load(text) {
              diff: actual === null || est === null || fta < MIN_FTA_FOR_DIFF ? null : actual - est };
   });
 
+  teams = buildTeams(players);
+
   $("team").length = 1;
   for (const t of [...new Set(players.map(p => p.team))].sort((a, b) => a.localeCompare(b))) $("team").add(new Option(t, t));
   $("local").hidden = true;
-  $("table").hidden = false;
+  $("table").hidden = $("team-table").hidden = false;
   render();
+  renderTeams();
 }
 
 const pct = v => v === null ? "–" : (v * 100).toFixed(1) + "%";
@@ -198,17 +259,30 @@ function signed(v) {
   return s === "0.0" ? s : (v > 0 ? "+" : "−") + s;
 }
 
+function compareBy({ key, dir }) {
+  return (a, b) => {
+    const x = a[key], y = b[key];
+    if (x === null || y === null) return (x === null) - (y === null); // blanks always last
+    const d = typeof x === "string" ? x.localeCompare(y) : x - y;
+    return d * dir || b.fta - a.fta || a.name.localeCompare(b.name);
+  };
+}
+
+function markSort(tableId, { key, dir }) {
+  for (const b of $(tableId).querySelectorAll("th button")) {
+    if (b.dataset.key === key) b.parentNode.setAttribute("aria-sort", dir > 0 ? "ascending" : "descending");
+    else b.parentNode.removeAttribute("aria-sort");
+  }
+}
+
+// First click: names A–Z, numbers high to low. Second click reverses.
+const nextSort = (sort, key) => ({ key, dir: sort.key === key ? -sort.dir : (key === "name" || key === "team" ? 1 : -1) });
+
 function render() {
   const q = plain($("search").value.trim()), team = $("team").value, min = Number($("min").value) || 0;
-  const { key, dir } = sort;
   const list = players
     .filter(p => p.find.includes(q) && (!team || p.team === team) && p.fta >= min)
-    .sort((a, b) => {
-      const x = a[key], y = b[key];
-      if (x === null || y === null) return (x === null) - (y === null); // blanks always last
-      const d = typeof x === "string" ? x.localeCompare(y) : x - y;
-      return d * dir || b.fta - a.fta || a.name.localeCompare(b.name);
-    });
+    .sort(compareBy(sort));
 
   $("rows").replaceChildren(...list.slice(0, shown).map(p => {
     const tr = document.createElement("tr");
@@ -237,28 +311,93 @@ function render() {
     return tr;
   }));
 
-  for (const b of document.querySelectorAll("th button")) {
-    if (b.dataset.key === key) b.parentNode.setAttribute("aria-sort", dir > 0 ? "ascending" : "descending");
-    else b.parentNode.removeAttribute("aria-sort");
-  }
+  markSort("table", sort);
   $("count").textContent = list.length
     ? `Showing ${Math.min(shown, list.length).toLocaleString()} of ${list.length.toLocaleString()} players`
     : "No players match. Try a different name, team or minimum.";
   $("more").hidden = shown >= list.length;
 }
 
+function renderTeams() {
+  const q = plain($("team-search").value.trim());
+  const list = teams.filter(t => t.find.includes(q)).sort(compareBy(teamSort));
+
+  $("team-rows").replaceChildren(...list.slice(0, teamsShown).map(t => {
+    const tr = document.createElement("tr");
+    const link = document.createElement("button");
+    link.className = "team-link";
+    link.textContent = t.name;
+    link.addEventListener("click", () => showTeamPlayers(t.name));
+    const name = tr.insertCell();
+    name.className = "text";
+    name.append(link);
+    for (const [text, cls] of [[t.ftm], [t.fta], [pct(t.actual)], [pct(t.est), "est"], [signed(t.diff)]]) {
+      const td = tr.insertCell();
+      td.textContent = text;
+      if (cls) td.className = cls;
+    }
+    return tr;
+  }));
+
+  markSort("team-table", teamSort);
+  $("team-count").textContent = list.length
+    ? `Showing ${Math.min(teamsShown, list.length)} of ${list.length} teams`
+    : "No teams match. Try a different name.";
+  $("team-more").hidden = teamsShown >= list.length;
+}
+
+function restartTeams() { teamsShown = PAGE_SIZE; if (teams.length) renderTeams(); }
+$("team-search").addEventListener("input", restartTeams);
+$("team-more").addEventListener("click", () => { teamsShown += PAGE_SIZE; renderTeams(); });
+$("team-table").tHead.addEventListener("click", e => {
+  const key = e.target.dataset.key;
+  if (!key) return;
+  teamSort = nextSort(teamSort, key);
+  restartTeams();
+});
+
+const TABS = ["players", "teams"];
+function showTab(name) {
+  for (const t of TABS) {
+    const on = t === name;
+    $("tab-" + t).setAttribute("aria-selected", on);
+    $("tab-" + t).tabIndex = on ? 0 : -1;
+    $("panel-" + t).hidden = !on;
+  }
+}
+for (const t of TABS) {
+  $("tab-" + t).addEventListener("click", () => showTab(t));
+  $("tab-" + t).addEventListener("keydown", e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const other = TABS.find(x => x !== t);
+    showTab(other);
+    $("tab-" + other).focus();
+  });
+}
+
+// Opens the Players tab with only this team's players, clearing the other filters.
+function showTeamPlayers(team) {
+  $("search").value = "";
+  $("min").value = 0;
+  $("team").value = team;
+  restart();
+  showTab("players");
+  $("tab-players").focus();
+  window.scrollTo(0, 0);
+}
+
 function restart() { shown = PAGE_SIZE; if (players.length) render(); }
 for (const id of ["search", "team", "min"]) $(id).addEventListener("input", restart);
 $("more").addEventListener("click", () => { shown += PAGE_SIZE; render(); });
-document.querySelector("thead").addEventListener("click", e => {
+$("table").tHead.addEventListener("click", e => {
   const key = e.target.dataset.key;
   if (!key) return;
-  // First click: names A–Z, numbers high to low. Second click reverses.
-  sort = { key, dir: sort.key === key ? -sort.dir : (key === "name" || key === "team" ? 1 : -1) };
+  sort = nextSort(sort, key);
   restart();
 });
 
-const fail = err => { $("count").textContent = "Could not load the data. " + err.message; };
+const setStatus = text => { for (const el of document.querySelectorAll(".count")) el.textContent = text; };
+const fail = err => setStatus("Could not load the data. " + err.message);
 $("file").addEventListener("change", async e => {
   try { load(await e.target.files[0].text()); } catch (err) { fail(err); }
 });
@@ -269,7 +408,7 @@ if (location.protocol === "file:") {
   script.src = LOCAL_FILE;
   script.onload = () => { try { load(window.FT_CSV); } catch (err) { fail(err); } };
   script.onerror = () => {
-    $("count").textContent = `${LOCAL_FILE} was not found next to index.html. Choose ${CSV_FILE} below to preview.`;
+    setStatus(`${LOCAL_FILE} was not found next to index.html. Choose ${CSV_FILE} above to preview.`);
     $("local").hidden = false;
   };
   document.head.append(script);
